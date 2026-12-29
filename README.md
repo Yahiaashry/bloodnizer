@@ -1,8 +1,16 @@
-# Bloodnizer
+<div align="center">
 
-**An AI coding agent skill that ports any codebase into the [Blood](https://github.com/anomalyco/blood) programming language (`v0.0.26+`).**
+<img src="assets/readme-hero.png" alt="Bloodnizer" width="460">
 
-Install Bloodnizer into your coding agent (Claude Code, Cursor, Codex, OpenCode, or Antigravity) to translate Python, TypeScript, JavaScript, Rust, Go, C/C++, Java, or C# projects into clean, memory-safe, capability-typed Blood code.
+**Port any codebase into [Blood](https://github.com/anomalyco/blood).**
+
+[Install](#install) · [Use](#use) · [What's Inside](#whats-inside) · [Example](examples/python-to-blood/)
+
+</div>
+
+---
+
+An AI coding agent skill that translates Python, TypeScript, JavaScript, Rust, Go, C/C++, Java, or C# projects into clean, memory-safe, capability-typed **Blood (`v0.0.26+`)** — works in Claude Code, Cursor, Codex, OpenCode, and Antigravity.
 
 > **For AI Agents:** Load [`skills/bloodnizer/SKILL.md`](skills/bloodnizer/SKILL.md). Run `scripts/inventory.py` first to map files, dependencies, and side effects (`needs`), translate leaves first using `references/`, then validate with `scripts/audit_blood.py --strict` and `blood check` / `blood test` / `blood lint`.
 
