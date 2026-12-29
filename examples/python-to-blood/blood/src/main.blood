@@ -1,0 +1,318 @@
+/// Expense & Budget Ledger Engine — idiomatic Blood v0.0.26 port of `ledger.py`.
+///
+/// Demonstrates capability-typed I/O (`needs`), typed errors (`fails`), value
+/// semantics with zero GC/lifetimes, and deterministic in-memory `provide` tests.
+namespace ledger
+
+@derive(Copy, Eq, Show)
+pub enum EntryKind {
+    Credit
+    Debit
+}
+
+@derive(Eq, Show)
+pub struct Transaction {
+    category: str
+    kind: EntryKind
+    cents: i64
+    note: str = ""
+}
+
+@derive(Eq, Show)
+pub struct CategorySummary {
+    category: str
+    spent_cents: i64
+    count: u64
+}
+
+@derive(Eq, Show)
+pub struct LedgerReport {
+    net_cents: i64
+    total_credits: i64
+    total_debits: i64
+    top_categories: Vec<CategorySummary>
+    over_budget: Vec<str>
+}
+
+@derive(Eq, Show)
+pub struct LedgerParseError {
+    line: u64
+    reason: str
+}
+
+/// Format integer cents as signed dollars without floating-point rounding.
+pub fn format_cents(cents: i64) -> str {
+    let neg = cents < 0
+    let mag: u64 = if neg { (-cents).to_u64() } else { cents.to_u64() }
+    let dollars = mag / 100
+    let rem = mag % 100
+    let sign = if neg { "-" } else { "+" }
+    if rem < 10 {
+        "${sign}$$${dollars}.0${rem}"
+    } else {
+        "${sign}$$${dollars}.${rem}"
+    }
+}
+
+/// Parse `kind|category|cents|note` lines. Skips blank lines and `#` comments.
+pub fn parse_ledger(text: str) -> Vec<Transaction> fails { LedgerParseError } {
+    let txs: Vec<Transaction> = []
+    let lines = text.lines()
+    for i in 0..lines.len() {
+        let line_no = i + 1
+        let line = lines[i].trim()
+        if line.is_empty() || line.starts_with("#") {
+            continue
+        }
+        let parts = line.split("|")
+        if parts.len() < 3 || parts.len() > 4 {
+            fail LedgerParseError {
+                line: line_no,
+                reason: "expected 3 or 4 pipe-separated fields",
+            }
+        }
+
+        let kind_raw = std.text.ascii_lower_str(parts[0].trim())
+        let kind = match kind_raw {
+            "credit" => EntryKind.Credit,
+            "debit" => EntryKind.Debit,
+            _ => fail LedgerParseError {
+                line: line_no,
+                reason: "unknown entry kind: $kind_raw",
+            },
+        }
+
+        let category = parts[1].trim()
+        if category.is_empty() {
+            fail LedgerParseError {
+                line: line_no,
+                reason: "empty category",
+            }
+        }
+
+        let cents_raw = parts[2].trim()
+        let cents = std.num.parse_i64(cents_raw) catch {
+            std.Malformed { .. } => fail LedgerParseError {
+                line: line_no,
+                reason: "invalid cents: $cents_raw",
+            },
+            std.Overflow {} => fail LedgerParseError {
+                line: line_no,
+                reason: "invalid cents: $cents_raw",
+            },
+        }
+
+        if cents <= 0 {
+            fail LedgerParseError {
+                line: line_no,
+                reason: "cents must be positive",
+            }
+        }
+
+        let note = if parts.len() == 4 { parts[3].trim() } else { "" }
+        txs.push(Transaction { category, kind, cents, note })
+    }
+    txs
+}
+
+/// Compute net totals, top-N debit categories, and over-budget categories.
+pub fn summarize(txs: Vec<Transaction>, budget_cents: i64, top_n: u64) -> LedgerReport {
+    let total_credits: i64 = 0
+    let total_debits: i64 = 0
+    let spent_by_cat: Map<str, i64> = Map.new()
+    let count_by_cat: Map<str, u64> = Map.new()
+
+    for tx in txs {
+        match tx.kind {
+            .Credit => {
+                total_credits += tx.cents
+            },
+            .Debit => {
+                total_debits += tx.cents
+                let prev_spent = spent_by_cat.lookup(tx.category) ?? 0
+                let prev_count = count_by_cat.lookup(tx.category) ?? 0
+                spent_by_cat.insert(tx.category.clone(), prev_spent + tx.cents)
+                count_by_cat.insert(tx.category.clone(), prev_count + 1)
+            },
+        }
+    }
+
+    let summaries: Vec<CategorySummary> = []
+    spent_by_cat.for_each { cat, spent =>
+        let cnt = count_by_cat.lookup(cat) ?? 0
+        summaries.push(CategorySummary {
+            category: cat.clone(),
+            spent_cents: spent,
+            count: cnt,
+        })
+    }
+
+    // Sort by highest spending descending, then category name ascending.
+    summaries.sort_by { a, b =>
+        match b.spent_cents.cmp(a.spent_cents) {
+            .Equal => a.category.cmp(b.category),
+            o => o,
+        }
+    }
+
+    let over_budget: Vec<str> = []
+    for s in summaries {
+        if s.spent_cents > budget_cents {
+            over_budget.push(s.category.clone())
+        }
+    }
+
+    let limit = std.num.min(summaries.len(), top_n)
+    let top_categories: Vec<CategorySummary> = []
+    for i in 0..limit {
+        top_categories.push(summaries[i].clone())
+    }
+
+    LedgerReport {
+        net_cents: total_credits - total_debits,
+        total_credits,
+        total_debits,
+        top_categories,
+        over_budget,
+    }
+}
+
+/// Render a deterministic human-readable report matching `ledger.py` byte-for-byte.
+pub fn render_report(report: LedgerReport) -> str {
+    let out = ""
+    out.push("NET ${format_cents(report.net_cents)}\n")
+    out.push("CREDITS ${format_cents(report.total_credits)}\n")
+    out.push("DEBITS ${format_cents(-report.total_debits)}\n")
+    for item in report.top_categories {
+        out.push("CAT ${item.category} ${format_cents(-item.spent_cents)} (${item.count})\n")
+    }
+    if report.over_budget.is_empty() {
+        out.push("OVER_BUDGET none\n")
+    } else {
+        out.push("OVER_BUDGET ${std.text.join(report.over_budget, ",")}\n")
+    }
+    out
+}
+
+/// Host boundary: reads `LEDGER_PATH` and `BUDGET_CENTS`, prints report, returns exit code.
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let path = std.sys.Env.var("LEDGER_PATH") ?? "ledger.txt"
+    let budget_raw = std.sys.Env.var("BUDGET_CENTS") ?? "5000"
+    let budget_cents = std.num.parse_i64(budget_raw.trim()) catch {
+        std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("invalid BUDGET_CENTS: $budget_raw")
+            return 2
+        },
+        std.Overflow {} => {
+            std.sys.Stdio.eprintln("invalid BUDGET_CENTS: $budget_raw")
+            return 2
+        },
+    }
+
+    try {
+        let text = std.sys.Fs.read_text(path)?
+        let txs = parse_ledger(text)?
+        let report = summarize(txs, budget_cents, 3)
+        std.sys.Stdio.write_out(render_report(report))?
+        0
+    } catch {
+        std.sys.IoError { path: p, .. } => {
+            std.sys.Stdio.eprintln("I/O error: $p")
+            1
+        },
+        std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("invalid UTF-8 in ledger file: $path")
+            2
+        },
+        LedgerParseError { line, reason } => {
+            std.sys.Stdio.eprintln("parse error: line $line: $reason")
+            2
+        },
+    }
+}
+
+test "exact cent formatting matches Python baseline" {
+    assert format_cents(0) == "+$$0.00"
+    assert format_cents(5) == "+$$0.05"
+    assert format_cents(1250) == "+$$12.50"
+    assert format_cents(-405) == "-$$4.05"
+    assert format_cents(-10000) == "-$$100.00"
+}
+
+test "parse, aggregate, tie-break sort, top-N, and over-budget" {
+    let sample = """
+        # Monthly ledger
+        credit | salary | 250000 | Paycheck
+        debit  | food   | 3500   | Groceries
+        DEBIT  | travel | 6000   | Train pass
+        debit  | food   | 2500   | Dinner
+        debit  | books  | 1999
+        debit  | coffee | 450    | Espresso
+        """
+    let txs = parse_ledger(sample)?
+    assert txs.len() == 6
+    let report = summarize(txs, 5000, 3)
+    assert report.net_cents == 235551
+    assert report.total_credits == 250000
+    assert report.total_debits == 14449
+    assert report.top_categories.len() == 3
+    assert report.top_categories[0].category == "food"
+    assert report.top_categories[0].count == 2
+    assert report.top_categories[1].category == "travel"
+    assert report.top_categories[2].category == "books"
+    assert report.over_budget.len() == 2
+    assert report.over_budget[0] == "food"
+    assert report.over_budget[1] == "travel"
+
+    let expected = "NET +$$2355.51\nCREDITS +$$2500.00\nDEBITS -$$144.49\nCAT food -$$60.00 (2)\nCAT travel -$$60.00 (1)\nCAT books -$$19.99 (1)\nOVER_BUDGET food,travel\n"
+    assert render_report(report) == expected
+}
+
+test "empty and comment-only ledger" {
+    let empty_report = summarize(parse_ledger("# just a comment\n\n")?, 100, 3)
+    let expected = "NET +$$0.00\nCREDITS +$$0.00\nDEBITS +$$0.00\nOVER_BUDGET none\n"
+    assert render_report(empty_report) == expected
+}
+
+priv fn assert_parse_fails_at(input: str, expected_line: u64) {
+    let hit = try {
+        let _ = parse_ledger(input)?
+        false
+    } catch {
+        LedgerParseError { line, .. } => line == expected_line,
+    }
+    assert hit
+}
+
+test "malformed ledger inputs fail with exact line numbers" {
+    assert_parse_fails_at("debit|food", 1)
+    assert_parse_fails_at("transfer|food|100", 1)
+    assert_parse_fails_at("debit||100", 1)
+    assert_parse_fails_at("debit|food|abc", 1)
+    assert_parse_fails_at("credit|salary|100\ndebit|food|0", 2)
+    assert_parse_fails_at("debit|food|-50", 1)
+}
+
+test "main runs deterministically with in-memory Env, Fs, and Stdio layers" {
+    let sample = "credit|salary|250000|Paycheck\ndebit|food|3500|Groceries\nDEBIT|travel|6000|Train pass\ndebit|food|2500|Dinner\ndebit|books|1999\ndebit|coffee|450|Espresso\n"
+    let expected = "NET +$$2355.51\nCREDITS +$$2500.00\nDEBITS -$$144.49\nCAT food -$$60.00 (2)\nCAT travel -$$60.00 (1)\nCAT books -$$19.99 (1)\nOVER_BUDGET food,travel\n"
+    provide { std.sys.Env.Test, std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Env.Test.set("LEDGER_PATH", "/sample.txt")
+        std.sys.Env.Test.set("BUDGET_CENTS", "5000")
+        std.sys.write_text("/sample.txt", sample)?
+        assert main() == 0
+        assert std.sys.Stdio.Capture.stdout_text()? == expected
+    }
+}
+
+test "main returns exit code 1 on missing file and 2 on invalid ledger" {
+    provide { std.sys.Env.Test, std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Env.Test.set("LEDGER_PATH", "/does-not-exist.txt")
+        assert main() == 1
+    }
+    provide { std.sys.Env.Test, std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Env.Test.set("LEDGER_PATH", "/bad.txt")
+        std.sys.write_text("/bad.txt", "debit|food|not_a_number\n")?
+        assert main() == 2
+    }
+}

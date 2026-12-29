@@ -1,0 +1,6 @@
+/// Expense & Budget Ledger Engine — ported from Python via Bloodnizer.
+Package {
+    name: "ledger"
+    src: "src"
+    entry: "ledger.main"
+}

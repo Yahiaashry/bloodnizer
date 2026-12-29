@@ -1,0 +1,25 @@
+# Blood / build artifacts
+.blood/
+target/
+build/
+dist/
+*.exe
+*.dll
+*.so
+*.dylib
+*.o
+*.ll
+*.bc
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# OS / Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
