@@ -10,7 +10,7 @@
 
 ---
 
-An AI coding agent skill that translates Python, TypeScript, JavaScript, Rust, Go, C/C++, Java, or C# projects into clean, memory-safe, capability-typed **Blood (`v0.0.26+`)** — works in Claude Code, Cursor, Codex, OpenCode, and Antigravity.
+Rewrite your app in **[Blood](https://github.com/anomalyco/blood)**, piece by piece, checked against the original at every step. AI agent skill for TypeScript, JavaScript, Python, Rust, Go, Ruby, Java, C/C++, PHP, C#, Kotlin and Swift — works in Claude Code, Cursor, Codex, OpenCode, and Antigravity.
 
 > **For AI Agents:** Load [`skills/bloodnizer/SKILL.md`](skills/bloodnizer/SKILL.md). Run `scripts/inventory.py` first to map files, dependencies, and side effects (`needs`), translate leaves first using `references/`, then validate with `scripts/audit_blood.py --strict` and `blood check` / `blood test` / `blood lint`.
 

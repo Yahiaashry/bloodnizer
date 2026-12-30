@@ -123,14 +123,72 @@ into idiomatic Blood (`anomalyco/blood` v0.0.26+).
 
 ---
 
-## 7. Java / C# -> Blood
+## 7. Java / C# / Kotlin -> Blood
 
-| Java / C# | Blood | Notes |
+| Java / C# / Kotlin | Blood | Notes |
 |---|---|---|
 | `class Service` with constructor DI | `service` + `layer` + `needs` + `provide` | Eliminates DI frameworks and mocking libraries |
-| `record Foo(int a, String b)` | `@derive(Eq, Show) pub struct Foo { a: i64, b: str }` | Value semantics by default |
-| `sealed interface` / algebraic classes | `pub enum` with named or positional payloads | Exhaustive `match` enforced by compiler |
+| `record Foo(int a, String b)` / `data class Foo(...)` | `@derive(Eq, Show) pub struct Foo { a: i64, b: str }` | Value semantics by default; copy-update via `Foo { a: 2, ..foo }` |
+| `sealed interface` / `sealed class` | `pub enum` with named or positional payloads | Exhaustive `match` enforced by compiler |
 | Checked exceptions (`throws IOException`) | `fails { std.sys.IoError }` | Checked at compile time with zero runtime exception tables |
 | `List<T>` / `Map<K,V>` / `Set<T>` | `Vec<T>` / `Map<K, V>` / `Set<T>` | All in `@prelude` |
-| `Optional<T>` / `T?` | `Option<T>` (`.Some(v)`, `.None`, `??`, `is .Some(v)`) | First-class syntax |
-| `try-with-resources` / `using` | `linear` handle + `defer close(move h)` | Compiler enforces consumption |
+| `Optional<T>` / `T?` / `a ?: b` | `Option<T>` (`.Some(v)`, `.None`, `??`, `is .Some(v)`) | First-class syntax; Kotlin `?.let` -> `if x is .Some(v)` |
+| `try-with-resources` / `using` / `.use {}` | `linear` handle + `defer close(move h)` | Compiler enforces consumption |
+| Kotlin `suspend` / C# `async Task` / `CompletableFuture` | `std.tasks` (`scope`, `all`, `race`, `fork`) | Structured concurrency; scopes join before returning |
+
+> **Framework note:** Pure domain logic, CLIs, and HTTP/SQL services port cleanly; Spring/ASP.NET/Android SDK framework wiring should be re-expressed using `service`/`layer`, `pkg/http` (`@derive(http.Api)`), and `pkg/sql`.
+
+---
+
+## 8. Ruby -> Blood
+
+| Ruby | Blood | Notes |
+|---|---|---|
+| `Struct.new` / `Data.define` / plain `class` | `@derive(Eq, Show) pub struct` + `pub fn Type.method` | Static fields replace dynamic ivars (`@x`) |
+| `:symbol` enum-like tags | `@derive(Copy, Eq, Show) pub enum` | Closed variants checked exhaustively in `match` |
+| `nil` / `x \|\|= default` / `x&.foo` | `Option<T>` (`.None`, `x ?? default`, `if x is .Some(v)`) | No silent `NoMethodError` on `nil` |
+| `begin ... rescue Err => e` / `raise` | `try { ... } catch { Err { .. } => ... }` / `fail Err { ... }` | Declare errors in `fails { ... }` |
+| `arr.select { \|x\| ... }` / `arr.each { \|x\| ... }` | `arr.retain { x => ... }` / `for x in arr` | Brace closures use `=>`, not `\|x\|` |
+| `hash = {}` / `hash.each { \|k, v\| ... }` | `let hash: Map<str, V> = Map.new()` / `hash.for_each { k, v => ... }` | Use `std.SecureMap` for untrusted keys |
+| `"hi #{user.name}"` | `"hi ${user.name}"` | `$name` for locals, `${expr}` for expressions |
+| `File.read(p)` / `ENV["K"]` / `puts s` | `std.sys.Fs.read_text(p)?` / `std.sys.Env.var("K")` / `std.sys.Stdio.write_out("$s\n")?` | Declare explicit `needs { ... }` |
+| `RSpec` / `Minitest` with stubs/mocks | `test "..." { provide { std.sys.MemFs, ... } { assert ... } }` | Built-in deterministic test layers |
+
+> **Metaprogramming note:** Dynamic `method_missing` / `define_method` / ActiveRecord magic must be replaced with `@derive`, explicit `struct`s, or closed `enum` dispatch.
+
+---
+
+## 9. PHP -> Blood
+
+| PHP | Blood | Notes |
+|---|---|---|
+| Associative array `['id' => 1, 'name' => 'Ada']` (fixed shape) | `@derive(Eq, Show, std.Json) pub struct User { id: i64, name: str }` | Never port record-shaped PHP arrays as untyped maps |
+| Associative array (dynamic dict) | `Map<str, V>` (or `std.SecureMap<str, V>` for HTTP/user keys) | Typed keys and values |
+| Indexed array `[1, 2, 3]` / `$arr[] = $x` | `Vec<i64>` / `arr.push(x)` | 0-based `u64` indexing |
+| Backed `enum Status: string` | `@derive(Copy, Eq, Show) pub enum Status` | Add companion `Status.as_str` / `Status.parse` if serialized |
+| `?string` / `$x ?? 'default'` | `Option<str>` / `x ?? "default"` | `??` works identically on `Option` and failing calls |
+| `throw new DomainException(...)` / `try..catch` | `fail DomainError { ... }` / `try { ... } catch { ... }` | Declare in `fails { DomainError }` |
+| `match ($v) { 'a', 'b' => 1, default => 0 }` | `match v { "a" \| "b" => 1, _ => 0 }` | Blood `match` works natively on `str` with `\|` |
+| `"hi {$u->name}"` / `$a . $b` | `"hi ${u.name}"` / `"$a$b"` or `out.push(b)` | No `.` or `+` string concat operator |
+| `file_get_contents` / `getenv` / `PDO` | `std.sys.Fs.read_text` / `std.sys.Env.var` / `pkg/sql` (`sql.sqlite`/`sql.pg`) | Explicit `needs` + in-memory `provide` layers in tests |
+| `json_decode` / `json_encode` | `std.json.decode<T>(s)?` / `std.json.encode(v)` | With `@derive(std.Json)` |
+
+---
+
+## 10. Swift -> Blood
+
+| Swift | Blood | Notes |
+|---|---|---|
+| `struct Point: Equatable, Hashable, Codable` | `@derive(Copy, Eq, Hash, std.Json) pub struct Point` | Value semantics match Swift structs closely |
+| `enum Result` / enum with associated values | `pub enum Event { Tick(u64), Note { tag: str, score: i64 } }` | Exhaustive `match`; `.Tick(1)` leading-dot syntax matches Swift! |
+| `if let v = opt { ... }` | `if opt is .Some(v) { ... }` | Also works with guards: `if opt is .Some(v) && v > 0` |
+| `guard let v = opt else { return }` | `let .Some(v) = opt else { return }` | Must diverge (`return`, `fail`, `break`, `continue`) |
+| `func f() throws -> T` / `try f()` | `pub fn f() -> T fails { MyError }` / `f()?` | Typed error rows instead of untyped `any Error` |
+| `inout x: T` + `f(&x)` | `mut x: T` + `f(mut x)` | Dot-calls pass `mut` receiver automatically |
+| `consuming x: T` / `~Copyable` | `move x: T` / `linear struct` | Compile-time single-consumption enforcement |
+| `defer { cleanup() }` | `defer cleanup(move handle)` | Block-scoped deterministic cleanup |
+| `protocol Repo` / `any Repo` | `trait Repo` (static `<T: Repo>`) or `service Repo` + `layer` | No `dyn` existential boxes; `service` resolves at compile time |
+| `async` / `await` / `TaskGroup` | `std.tasks` (`scope`, `all`, `race`, `fork`) | Structured concurrency built in |
+| `"hi \(user.name)"` | `"hi ${user.name}"` | `$var` for bare locals, `${expr}` for expressions |
+
+> **Apple SDK note:** Pure Swift logic, CLIs, and servers port smoothly; Apple UIKit/SwiftUI/Foundation APIs require rewriting onto Blood's `pkg/ui` or bridging via `pkg/objc` (workspace-only).

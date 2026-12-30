@@ -2,6 +2,9 @@
 """Bloodnizer Phase 1 Scanner — Codebase Inventory, Effect Detection & Porting Plan.
 
 Zero external dependencies (Python 3.9+ stdlib only).
+Supports TypeScript, JavaScript, Python, Rust, Go, Ruby, Java, C, C++, PHP,
+C#, Kotlin, and Swift (plus Zig, Lua, Shell).
+
 Scans a single file or repository and emits:
   - Language breakdown, source vs. test file counts, & line counts
   - Leaf-first topological porting waves
@@ -42,6 +45,9 @@ SKIP_DIRS = {
     ".idea",
     ".vscode",
     "coverage",
+    ".gradle",
+    "bin",
+    "obj",
 }
 
 EXT_TO_LANG: dict[str, str] = {
@@ -63,6 +69,7 @@ EXT_TO_LANG: dict[str, str] = {
     ".java": "Java",
     ".cs": "C#",
     ".kt": "Kotlin",
+    ".kts": "Kotlin",
     ".swift": "Swift",
     ".rb": "Ruby",
     ".php": "PHP",
@@ -73,7 +80,8 @@ EXT_TO_LANG: dict[str, str] = {
 }
 
 TEST_FILE_RE = re.compile(
-    r"(?:^|/)(?:test_[^/]+|[^/]+_(?:test|tests|spec)\.[^/]+|[^/]+\.(?:test|spec)\.[^/]+)$",
+    r"(?:^|/)(?:test_[^/]+|[^/]+_(?:test|tests|spec)\.[^/]+|[^/]+\.(?:test|spec)\.[^/]+|"
+    r"[^/]+(?:Test|Tests|Spec)\.(?:java|kt|cs|swift|php))$",
     re.IGNORECASE,
 )
 
@@ -85,7 +93,9 @@ EFFECT_RULES: list[tuple[str, str, str, re.Pattern[str]]] = [
         "std.sys.MemFs",
         re.compile(
             r"\b(open\(|os\.path|pathlib|Path\(|shutil|fs\.read|fs\.write|readFile|writeFile|"
-            r"std::fs|os\.Open|os\.ReadFile|os\.WriteFile|fopen|ifstream|ofstream|File\.ReadAllText)\b"
+            r"std::fs|os\.Open|os\.ReadFile|os\.WriteFile|fopen|ifstream|ofstream|"
+            r"File\.ReadAllText|File\.WriteAllText|Files\.readString|File\.read|File\.write|"
+            r"file_get_contents|file_put_contents|FileManager\.default)\b"
         ),
     ),
     (
@@ -93,8 +103,9 @@ EFFECT_RULES: list[tuple[str, str, str, re.Pattern[str]]] = [
         "std.sys.Env",
         "std.sys.Env.Test",
         re.compile(
-            r"\b(os\.environ|os\.getenv|process\.env|process\.argv|sys\.argv|std::env|"
-            r"os\.Getenv|os\.Args|getenv\(|Environment\.GetEnvironmentVariable)\b"
+            r"\b(?:os\.environ|os\.getenv|process\.env|process\.argv|sys\.argv|std::env|"
+            r"os\.Getenv|os\.Args|getenv\(|Environment\.GetEnvironmentVariable|System\.getenv|"
+            r"ENV\[|ProcessInfo\.processInfo\.environment)|\$_ENV\b"
         ),
     ),
     (
@@ -102,8 +113,9 @@ EFFECT_RULES: list[tuple[str, str, str, re.Pattern[str]]] = [
         "std.sys.Clock",
         "std.sys.Clock.Test",
         re.compile(
-            r"\b(datetime\.|time\.time|time\.monotonic|time\.sleep|Date\.now|performance\.now|"
-            r"SystemTime|Instant::now|time\.Now\(|clock_gettime|DateTime\.UtcNow)\b"
+            r"\b(?:datetime\.|time\.time|time\.monotonic|time\.sleep|Date\.now|performance\.now|"
+            r"SystemTime|Instant::now|Instant\.now|time\.Now\(|Time\.now|clock_gettime|"
+            r"DateTime\.UtcNow|DateTimeImmutable|Date\(\))"
         ),
     ),
     (
@@ -111,8 +123,9 @@ EFFECT_RULES: list[tuple[str, str, str, re.Pattern[str]]] = [
         "std.sys.Stdio",
         "std.sys.Stdio.Capture",
         re.compile(
-            r"\b(print\(|sys\.stdout|sys\.stderr|sys\.stdin|console\.log|console\.error|"
-            r"println!|eprintln!|fmt\.Print|printf\(|std::cout|Console\.WriteLine)\b"
+            r"\b(print\(|println\(|sys\.stdout|sys\.stderr|sys\.stdin|console\.log|console\.error|"
+            r"println!|eprintln!|fmt\.Print|printf\(|std::cout|Console\.WriteLine|"
+            r"System\.out\.print|puts\s|echo\s)\b"
         ),
     ),
     (
@@ -121,7 +134,8 @@ EFFECT_RULES: list[tuple[str, str, str, re.Pattern[str]]] = [
         "std.sim.NetEnv / http.Call.Loopback",
         re.compile(
             r"\b(socket\.|urllib|requests\.|httpx\.|aiohttp|fetch\(|http\.createServer|"
-            r"axios|reqwest|hyper::|net/http|net\.Dial|TcpStream|HttpClient)\b"
+            r"axios|reqwest|hyper::|net/http|net\.Dial|TcpStream|HttpClient|Net::HTTP|"
+            r"curl_exec|URLSession|OkHttpClient)\b"
         ),
     ),
     (
@@ -129,7 +143,8 @@ EFFECT_RULES: list[tuple[str, str, str, re.Pattern[str]]] = [
         "std.sys.Process",
         "std.sys.Process.Test",
         re.compile(
-            r"\b(subprocess\.|child_process|std::process::Command|exec\.Command|os\.system|popen\()\b"
+            r"\b(subprocess\.|child_process|std::process::Command|exec\.Command|os\.system|"
+            r"popen\(|ProcessBuilder|Process\.Start|Open3\.|shell_exec|proc_open)\b"
         ),
     ),
     (
@@ -137,7 +152,8 @@ EFFECT_RULES: list[tuple[str, str, str, re.Pattern[str]]] = [
         "std.sys.Random",
         "std.rand (seeded)",
         re.compile(
-            r"\b(random\.|secrets\.|Math\.random|crypto\.randomBytes|rand::|math/rand)\b"
+            r"\b(random\.|secrets\.|Math\.random|crypto\.randomBytes|rand::|math/rand|"
+            r"SecureRandom|Random\.Shared|random_bytes|Int\.random)\b"
         ),
     ),
     (
@@ -146,7 +162,8 @@ EFFECT_RULES: list[tuple[str, str, str, re.Pattern[str]]] = [
         "std.tasks.Tasks.Deterministic",
         re.compile(
             r"\b(asyncio|threading\.|multiprocessing|Promise\.all|tokio::|std::thread|"
-            r"go\s+\w+\(|sync\.WaitGroup|async\s+def|async\s+fn|async\s+function)\b"
+            r"go\s+\w+\(|sync\.WaitGroup|async\s+def|async\s+fn|async\s+function|"
+            r"suspend\s+fun|CompletableFuture|Task\.WhenAll|TaskGroup|Thread\.new)\b"
         ),
     ),
 ]
@@ -155,6 +172,10 @@ EFFECT_RULES: list[tuple[str, str, str, re.Pattern[str]]] = [
 PKG_MAPPINGS: dict[str, tuple[str, str]] = {
     "json": ("std.json", "Built-in (@derive(std.Json), std.json.Cursor)"),
     "serde_json": ("std.json", "Built-in (@derive(std.Json))"),
+    "jackson": ("std.json", "Built-in (@derive(std.Json))"),
+    "gson": ("std.json", "Built-in (@derive(std.Json))"),
+    "newtonsoft.json": ("std.json", "Built-in (@derive(std.Json))"),
+    "kotlinx-serialization": ("std.json", "Built-in (@derive(std.Json))"),
     "csv": ("pkg: csv", "blood pkg add csv"),
     "toml": ("pkg: toml", "blood pkg add toml"),
     "tomllib": ("pkg: toml", "blood pkg add toml"),
@@ -162,6 +183,7 @@ PKG_MAPPINGS: dict[str, tuple[str, str]] = {
     "pyyaml": ("pkg: yaml", "blood pkg add yaml (early)"),
     "js-yaml": ("pkg: yaml", "blood pkg add yaml (early)"),
     "xml": ("pkg: xml", "blood pkg add xml"),
+    "nokogiri": ("pkg: xml / html", "blood pkg add xml html"),
     "re": ("pkg: regex", "blood pkg add regex"),
     "regex": ("pkg: regex", "blood pkg add regex"),
     "requests": ("pkg: http", "blood pkg add http (add http.tls for HTTPS; unaudited)"),
@@ -173,20 +195,36 @@ PKG_MAPPINGS: dict[str, tuple[str, str]] = {
     "flask": ("pkg: http", "blood pkg add http"),
     "reqwest": ("pkg: http", "blood pkg add http"),
     "axum": ("pkg: http", "blood pkg add http (@derive(http.Api))"),
+    "sinatra": ("pkg: http", "blood pkg add http (@derive(http.Api))"),
+    "faraday": ("pkg: http", "blood pkg add http"),
+    "httparty": ("pkg: http", "blood pkg add http"),
+    "guzzle": ("pkg: http", "blood pkg add http"),
+    "guzzlehttp": ("pkg: http", "blood pkg add http"),
+    "okhttp": ("pkg: http", "blood pkg add http"),
+    "ktor": ("pkg: http", "blood pkg add http (@derive(http.Api))"),
+    "alamofire": ("pkg: http", "blood pkg add http"),
+    "vapor": ("pkg: http", "blood pkg add http (@derive(http.Api))"),
     "sqlite3": ("pkg: sql + sql.sqlite (or bsqlite)", "blood pkg add sql sql.sqlite"),
     "better-sqlite3": ("pkg: sql + sql.sqlite (or bsqlite)", "blood pkg add sql sql.sqlite"),
     "rusqlite": ("pkg: sql + sql.sqlite (or bsqlite)", "blood pkg add sql sql.sqlite"),
     "psycopg": ("pkg: sql + sql.pg (or pg)", "blood pkg add sql sql.pg"),
     "psycopg2": ("pkg: sql + sql.pg (or pg)", "blood pkg add sql sql.pg"),
     "pg": ("pkg: sql + sql.pg (or pg)", "blood pkg add sql sql.pg"),
+    "npgsql": ("pkg: sql + sql.pg (or pg)", "blood pkg add sql sql.pg"),
+    "pdo": ("pkg: sql (sql.sqlite / sql.pg)", "blood pkg add sql"),
     "redis": ("pkg: redis", "blood pkg add redis (early)"),
     "ioredis": ("pkg: redis", "blood pkg add redis (early)"),
+    "predis": ("pkg: redis", "blood pkg add redis (early)"),
     "argparse": ("std: cli.Command", "Built-in @derive(cli.Command)"),
     "click": ("std: cli.Command", "Built-in @derive(cli.Command)"),
     "typer": ("std: cli.Command", "Built-in @derive(cli.Command)"),
     "clap": ("std: cli.Command", "Built-in @derive(cli.Command)"),
     "commander": ("std: cli.Command", "Built-in @derive(cli.Command)"),
+    "swift-argument-parser": ("std: cli.Command", "Built-in @derive(cli.Command)"),
     "logging": ("std.Log + pkg: log", "blood pkg add log"),
+    "monolog": ("std.Log + pkg: log", "blood pkg add log"),
+    "serilog": ("std.Log + pkg: log", "blood pkg add log"),
+    "slf4j": ("std.Log + pkg: log", "blood pkg add log"),
     "tracing": ("pkg: otel / log", "blood pkg add otel log"),
     "gzip": ("std.compress.gzip", "Built-in std.compress"),
     "zlib": ("std.compress.deflate", "Built-in std.compress"),
@@ -212,6 +250,12 @@ PKG_MAPPINGS: dict[str, tuple[str, str]] = {
     "unittest": ("Blood `test \"...\"` + `provide { ... }`", "Native built-in test runner"),
     "vitest": ("Blood `test \"...\"` + `provide { ... }`", "Native built-in test runner"),
     "jest": ("Blood `test \"...\"` + `provide { ... }`", "Native built-in test runner"),
+    "rspec": ("Blood `test \"...\"` + `provide { ... }`", "Native built-in test runner"),
+    "minitest": ("Blood `test \"...\"` + `provide { ... }`", "Native built-in test runner"),
+    "phpunit": ("Blood `test \"...\"` + `provide { ... }`", "Native built-in test runner"),
+    "junit": ("Blood `test \"...\"` + `provide { ... }`", "Native built-in test runner"),
+    "xunit": ("Blood `test \"...\"` + `provide { ... }`", "Native built-in test runner"),
+    "xctest": ("Blood `test \"...\"` + `provide { ... }`", "Native built-in test runner"),
     "grpc": ("pkg: grpc", "blood pkg add grpc"),
     "protobuf": ("pkg: proto", "blood pkg add proto"),
     "semver": ("pkg: semver", "blood pkg add semver (early)"),
@@ -224,6 +268,14 @@ JS_IMPORT_RE = re.compile(
 RS_MOD_RE = re.compile(r"^\s*(?:pub\s+)?(?:mod|use)\s+([\w:]+)", re.MULTILINE)
 GO_IMPORT_RE = re.compile(r'^\s*(?:\w+\s+)?"([^"]+)"', re.MULTILINE)
 C_INCLUDE_RE = re.compile(r'^\s*#include\s+[<"]([^>"]+)[>"]', re.MULTILINE)
+JAVA_KT_IMPORT_RE = re.compile(r"^\s*import\s+(?:static\s+)?([\w.]+)", re.MULTILINE)
+CS_USING_RE = re.compile(r"^\s*using\s+(?:static\s+)?([\w.]+)\s*;", re.MULTILINE)
+RB_REQUIRE_RE = re.compile(r"""^\s*require(?:_relative)?\s*\(?\s*['"]([^'"]+)['"]""", re.MULTILINE)
+PHP_USE_RE = re.compile(
+    r"""^\s*(?:use\s+([\w\\]+)|(?:require|include)(?:_once)?\s*\(?\s*['"]([^'"]+)['"])""",
+    re.MULTILINE,
+)
+SWIFT_IMPORT_RE = re.compile(r"^\s*import\s+(?:struct\s+|class\s+|func\s+|enum\s+)?([\w.]+)", re.MULTILINE)
 
 
 def collect_files(target: Path) -> list[Path]:
@@ -240,7 +292,7 @@ def collect_files(target: Path) -> list[Path]:
 
 
 def scan_manifests(root: Path) -> list[str]:
-    """Extract dependency names from common project manifests at root."""
+    """Extract dependency tokens from project manifests across supported ecosystems."""
     deps: list[str] = []
 
     pkg_json = root / "package.json"
@@ -281,6 +333,45 @@ def scan_manifests(root: Path) -> list[str]:
         for m in re.finditer(r'["\']([a-zA-Z0-9_-]+)\s*(?:[=<>!~]|["\'])', text):
             deps.append(m.group(1).lower())
 
+    go_mod = root / "go.mod"
+    if go_mod.is_file():
+        for m in re.finditer(r"^\s*([\w.-]+/[\w./-]+)\s+v", go_mod.read_text(encoding="utf-8", errors="replace"), re.MULTILINE):
+            deps.append(m.group(1).split("/")[-1].lower())
+
+    gemfile = root / "Gemfile"
+    if gemfile.is_file():
+        for m in re.finditer(r"""^\s*gem\s+['"]([^'"]+)['"]""", gemfile.read_text(encoding="utf-8", errors="replace"), re.MULTILINE):
+            deps.append(m.group(1).lower())
+
+    composer = root / "composer.json"
+    if composer.is_file():
+        try:
+            data = json.loads(composer.read_text(encoding="utf-8", errors="replace"))
+            for section in ("require", "require-dev"):
+                if isinstance(data.get(section), dict):
+                    for k in data[section].keys():
+                        deps.append(k.split("/")[-1].lower())
+        except (OSError, ValueError):
+            pass
+
+    for gradle_name in ("build.gradle", "build.gradle.kts", "pom.xml"):
+        gp = root / gradle_name
+        if gp.is_file():
+            text = gp.read_text(encoding="utf-8", errors="replace").lower()
+            for token in PKG_MAPPINGS:
+                if token in text:
+                    deps.append(token)
+
+    for csproj in root.glob("*.csproj"):
+        for m in re.finditer(r'Include="([^"]+)"', csproj.read_text(encoding="utf-8", errors="replace")):
+            deps.append(m.group(1).lower())
+
+    pkg_swift = root / "Package.swift"
+    if pkg_swift.is_file():
+        text = pkg_swift.read_text(encoding="utf-8", errors="replace")
+        for m in re.finditer(r'url:\s*"[^"]+/([^"/]+?)(?:\.git)?"', text):
+            deps.append(m.group(1).lower())
+
     return deps
 
 
@@ -306,6 +397,23 @@ def extract_imports(lang: str, text: str) -> list[str]:
             found.append(m.group(1))
     elif lang in ("C", "C++", "C/C++ Header"):
         for m in C_INCLUDE_RE.finditer(text):
+            found.append(m.group(1))
+    elif lang in ("Java", "Kotlin"):
+        for m in JAVA_KT_IMPORT_RE.finditer(text):
+            found.append(m.group(1))
+    elif lang == "C#":
+        for m in CS_USING_RE.finditer(text):
+            found.append(m.group(1))
+    elif lang == "Ruby":
+        for m in RB_REQUIRE_RE.finditer(text):
+            found.append(m.group(1))
+    elif lang == "PHP":
+        for m in PHP_USE_RE.finditer(text):
+            val = m.group(1) or m.group(2)
+            if val:
+                found.append(val.replace("\\", "/"))
+    elif lang == "Swift":
+        for m in SWIFT_IMPORT_RE.finditer(text):
             found.append(m.group(1))
     return found
 
@@ -368,10 +476,11 @@ def analyze(target: Path) -> dict[str, Any]:
         imports = extract_imports(lang, text)
         raw_imports[rel] = imports
         for imp in imports:
-            top = imp.split(".")[0].split("/")[0].lower()
-            if top in PKG_MAPPINGS and top not in detected_pkgs:
-                blood_equiv, note = PKG_MAPPINGS[top]
-                detected_pkgs[top] = {"blood": blood_equiv, "note": note}
+            parts = [p.lower() for p in re.split(r"[./\\]", imp) if p]
+            for token in parts[:2] + ([imp.lower()] if imp.lower() in PKG_MAPPINGS else []):
+                if token in PKG_MAPPINGS and token not in detected_pkgs:
+                    blood_equiv, note = PKG_MAPPINGS[token]
+                    detected_pkgs[token] = {"blood": blood_equiv, "note": note}
 
         file_records.append(
             {

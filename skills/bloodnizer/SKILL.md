@@ -1,12 +1,12 @@
 ---
 name: bloodnizer
 description: >-
-  Port, migrate, or translate codebases, libraries, scripts, or single files from
-  any programming language (Python, TypeScript, JavaScript, Rust, Go, C, C++,
-  Java, C#, Ruby, etc.) into idiomatic, memory-safe, capability-typed Blood
-  programming language (anomalyco/blood v0.0.26+). Use when the user asks to port
-  a repository to Blood, translate code into Blood, rewrite a project in `.blood`,
-  or verify behavioral parity between a source codebase and Blood.
+  Rewrite or port any app, library, script, or codebase piece by piece into the
+  Blood programming language (anomalyco/blood v0.0.26+), verified against the
+  original at every step. Supports TypeScript, JavaScript, Python, Rust, Go,
+  Ruby, Java, C, C++, PHP, C#, Kotlin, and Swift. Use whenever the user asks to
+  port, migrate, rewrite, or translate a repo or file into Blood (`.blood`),
+  convert code to Blood, or verify behavioral parity with Blood.
 ---
 
 # Bloodnizer — Universal Codebase-to-Blood Porting Skill
@@ -47,7 +47,7 @@ This produces:
 1. Language breakdown, source vs. test split, and line counts.
 2. **Leaf-first topological porting order** (pure leaves first, I/O & entrypoints last).
 3. **Detected side effects** mapped directly to Blood `needs { ... }` services (`std.sys.Fs`, `std.sys.Env`, `std.sys.Clock`, `std.sys.Stdio`, `std.sys.Process`, `std.sys.Net`, `std.sys.Random`, `std.tasks.Tasks`).
-4. **External library equivalents** (from imports and manifests like `package.json`, `Cargo.toml`, `pyproject.toml`, `requirements.txt`, `go.mod`) mapped to Blood `std` and first-party `pkg/` packages.
+4. **External library equivalents** (from imports and manifests like `package.json`, `Cargo.toml`, `pyproject.toml`, `requirements.txt`, `go.mod`, `Gemfile`, `composer.json`, `pom.xml`, `build.gradle`, `*.csproj`, `Package.swift`) mapped to Blood `std` and first-party `pkg/` packages.
 
 If the `blood` CLI is available, also check existing libraries before hand-rolling helpers:
 
@@ -155,7 +155,7 @@ Before declaring the port complete, verify:
 ## Additional Resources
 
 Read these on demand (one level deep):
-- Source-language translation tables (Python, TS/JS, Rust, Go, C/C++, Java/C#): [references/language-mappings.md](references/language-mappings.md)
+- Source-language translation tables (TypeScript/JS, Python, Rust, Go, C/C++, Java/C#/Kotlin, Ruby, PHP, Swift): [references/language-mappings.md](references/language-mappings.md)
 - Blood v0.0.26 syntax, ownership, effects, and `std` / `pkg` catalog: [references/blood-syntax.md](references/blood-syntax.md)
 - Porting traps, silent-clone fixes, and compiler diagnostic playbook: [references/pitfalls-and-errors.md](references/pitfalls-and-errors.md)
 - Multi-file & full-repository migration playbook (`package.blood`, `workspace.blood`, parity testing): [references/porting-checklist.md](references/porting-checklist.md)
